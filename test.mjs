@@ -1,0 +1,9 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import app from './app.js';
+const results = new Map(), seeds = new Map();
+const DB = {prepare(sql){let v=[];return {bind(...a){v=a;return this},async all(){return {results:sql.includes('results')?[...results.values()]:[...seeds].map(([place,team])=>({place,team}))}},async run(){if(sql.startsWith('INSERT INTO results'))results.set(v[0],{id:v[0],home:v[1],away:v[2],status:v[3]});else if(sql.startsWith('INSERT INTO seeds'))seeds.set(v[0],v[1]);else if(sql.startsWith('DELETE FROM seeds'))seeds.clear()}}},async batch(xs){for(const x of xs)await x.run()}};
+const env={DB,ADMIN_PASSWORD:'test-password-long'};
+async function post(path,body,password='test-password-long'){return app.fetch(new Request('http://localhost'+path,{method:'POST',headers:{Authorization:'Bearer '+password,'Content-Type':'application/json'},body:JSON.stringify(body)}),env)}
+test('public schedule and protected shared scores',async()=>{let page=await app.fetch(new Request('http://localhost/'),env);assert.equal(page.status,200);assert.match(await page.text(),/BISON BALL/);assert.equal((await post('/api/game',{id:'B1',home:50,away:42,status:'final'},'wrong')).status,401);assert.equal((await post('/api/game',{id:'B1',home:50,away:42,status:'final'})).status,200);let state=await (await app.fetch(new Request('http://localhost/api/state'),env)).json();assert.equal(state.results.B1.home,50);assert.equal(state.results.B1.status,'final');assert.equal((await post('/api/game',{id:'B2',home:10,away:10,status:'final'})).status,400)});
+test('round robin places are saved and duplicate teams rejected',async()=>{assert.equal((await post('/api/seeds',{seeds:['BHPS','HLPS','LCPS B']})).status,200);let state=await (await app.fetch(new Request('http://localhost/api/state'),env)).json();assert.equal(state.seeds['1'],'BHPS');assert.equal((await post('/api/seeds',{seeds:['BHPS','BHPS','HLPS']})).status,400)});
